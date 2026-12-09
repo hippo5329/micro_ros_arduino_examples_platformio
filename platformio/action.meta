@@ -7,7 +7,7 @@
                 "-DRMW_UXRCE_MAX_SUBSCRIPTIONS=10",
                 "-DRMW_UXRCE_MAX_SERVICES=6",
                 "-DRMW_UXRCE_MAX_CLIENTS=2",
-                "-DRMW_UXRCE_MAX_HISTORY=2",
+                "-DRMW_UXRCE_MAX_HISTORY=2"
             ]
         }
     }

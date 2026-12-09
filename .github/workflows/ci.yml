@@ -1,0 +1,114 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - '**'
+  pull_request:
+    branches:
+      - '**'
+  workflow_dispatch:
+  schedule:
+    - cron: '17 3 * * 1' # weekly on Monday at 03:17 UTC
+
+jobs:
+  sim-mcu:
+    name: Sim MCU build & live test (Jazzy)
+    runs-on: ubuntu-24.04
+    container:
+      image: microros/micro-ros-agent:jazzy
+      options: --entrypoint ""
+    env:
+      ROS_DISTRO: jazzy
+      SIM_MCU_WS: /opt/sim_mcu_ws
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build tools, ROS 2 CLI, and PlatformIO
+        shell: bash
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          for attempt in 1 2 3 4; do
+            if apt-get update -o Acquire::Retries=3 && apt-get install -y -o Acquire::Retries=3 \
+                git curl build-essential cmake python3-pip python3-venv \
+                python3-colcon-common-extensions \
+                ros-jazzy-ros2cli ros-jazzy-ros2topic ros-jazzy-ros2service \
+                ros-jazzy-ros2node ros-jazzy-ros2interface \
+                ros-jazzy-control-msgs ros-jazzy-example-interfaces; then
+              break
+            fi
+            [ "$attempt" -eq 4 ] && exit 1
+            echo "apt failed (attempt $attempt/4), retrying in 15s..."
+            sleep 15
+          done
+          pip3 install --break-system-packages platformio
+
+      - name: Cache host micro-ROS client workspace
+        id: cache-ws
+        uses: actions/cache@v4
+        with:
+          path: /opt/sim_mcu_ws/install
+          key: sim-mcu-ws-jazzy-${{ hashFiles('sim_mcu/client.repos.txt', 'sim_mcu/host.meta') }}
+
+      - name: Build host micro-ROS client workspace
+        if: steps.cache-ws.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set +u; source /opt/ros/jazzy/setup.bash; set -u
+          ./sim_mcu/build_client_ws.sh /opt/sim_mcu_ws jazzy
+
+      - name: Build and live-test all 7 Sim MCU examples against micro_ros_agent
+        shell: bash
+        run: |
+          set +u
+          source /opt/ros/jazzy/setup.bash
+          source /uros_ws/install/local_setup.bash
+          set -u
+          ./sim_mcu/test_sim_mcu.sh
+
+  mcu-build:
+    name: MCU build (${{ matrix.example }} / ${{ matrix.board }} / ${{ matrix.distro }})
+    runs-on: ubuntu-24.04
+    container: ubuntu:24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { example: micro-ros_publisher, board: pico2, distro: jazzy }
+          - { example: micro-ros_publisher, board: pico2, distro: lyrical }
+          - { example: micro-ros_publisher, board: esp32, distro: jazzy }
+          - { example: micro-ros_publisher, board: esp32_wifi, distro: jazzy }
+          - { example: micro-ros_publisher, board: teensy41, distro: jazzy }
+          - { example: micro-ros_subscriber, board: pico2, distro: jazzy }
+          - { example: micro-ros_subscriber_twist, board: pico2, distro: jazzy }
+          - { example: micro-ros_addtwoints_service, board: esp32, distro: jazzy }
+          - { example: micro-ros_time_sync, board: pico2, distro: jazzy }
+          - { example: micro-ros_types_handling, board: esp32, distro: jazzy }
+          - { example: micro-ros_reconnection_example, board: pico2, distro: jazzy }
+    env:
+      ROS_DISTRO: ${{ matrix.distro }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install PlatformIO environment
+        shell: bash
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          for attempt in 1 2 3 4; do
+            if apt-get update -o Acquire::Retries=3 && apt-get install -y -o Acquire::Retries=3 \
+                git curl python3 python3-pip python3-venv cmake; then
+              break
+            fi
+            [ "$attempt" -eq 4 ] && exit 1
+            echo "apt failed (attempt $attempt/4), retrying in 15s..."
+            sleep 15
+          done
+          curl -fsSL -o get-platformio.py https://raw.githubusercontent.com/platformio/platformio-core-installer/master/get-platformio.py
+          python3 get-platformio.py
+
+      - name: Build firmware
+        shell: bash
+        run: |
+          export PATH="$PATH:$HOME/.platformio/penv/bin"
+          cd "${{ matrix.example }}"
+          pio run -e "${{ matrix.board }}"

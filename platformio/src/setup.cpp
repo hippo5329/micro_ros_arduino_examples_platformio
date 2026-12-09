@@ -30,6 +30,8 @@ void set_microros_transports() {
 	set_microros_native_ethernet_transports(local_mac, local_ip, agent_ip, agent_port);
 #elif defined(MICRO_ROS_TRANSPORT_ARDUINO_WIFI) || defined(MICRO_ROS_TRANSPORT_ARDUINO_WIFI_NINA)
 	set_microros_wifi_transports(ssid, psk, agent_ip, agent_port);
+#elif defined(MICRO_ROS_TRANSPORT_SIM_MCU)
+	sim_mcu_set_udp_transport();
 #elif defined(MICRO_ROS_TRANSPORT_ARDUINO_CUSTOM)
 	rmw_uros_set_custom_transport(
 		MICROROS_TRANSPORTS_FRAMING_MODE,
